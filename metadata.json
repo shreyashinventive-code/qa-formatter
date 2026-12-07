@@ -1,0 +1,6 @@
+{
+  "name": "TicketSpec",
+  "description": "Automated QA and ERP ticket formatter that turns raw notes, URLs, and live screenshots into standardized engineering reports.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
