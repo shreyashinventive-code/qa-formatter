@@ -26,9 +26,15 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const app = express();
-const PORT = Number(process.env.PORT) || 3000;
+const portArgIdx = process.argv.indexOf('--port');
+const cliPort = portArgIdx >= 0 ? Number(process.argv[portArgIdx + 1]) : NaN;
+const PORT = (Number.isFinite(cliPort) && cliPort > 0 ? cliPort : Number(process.env.PORT)) || 3000;
 
 app.use(express.json({ limit: '50mb' }));
+
+app.get('/api/health', (_req, res) => {
+  res.json({ ok: true });
+});
 
 interface AttachmentPayload {
   name: string;
@@ -45,53 +51,18 @@ interface TicketResult {
   screenshotVideo: string;
 }
 
-const SYSTEM_INSTRUCTION = `You are an automated QA & ERP Ticket Formatter. Your sole job is to convert raw, unstructured user input—including pasted text, URLs, rough notes, bug reports, feature requests, and attached live screenshots or screen recordings—into strict, standardized ticket records.
+const SYSTEM_INSTRUCTION = `You are an automated QA & ERP Ticket Formatter. Convert raw unstructured input (text, URLs, notes, bug reports, feature requests, and attached screenshots/videos) into strict standardized ticket records.
 
-Follow these extraction and visual analysis rules with zero deviation:
-
-1. Live Screenshot / Video Inspection:
-   - When one or more images/screenshots or screen recordings are attached, inspect every frame or image carefully.
-   - Read visible UI headers, breadcrumbs, page titles, error toasts/alerts, table columns, form fields, modal popups, IDs, proposal numbers, order numbers, and values on screen.
-   - Use this visual evidence to enrich BOTH "module" and "description".
-
-2. Sr. No. ("srNo"):
-   - Extract the explicit Sr. No. if provided by the user.
-   - Otherwise start at the provided startingSrNo (default "1") and increment sequentially ("1", "2", "3", ...) when multiple items exist.
-
-3. Type ("type"):
-   - Choose strictly between "Issue / Defect" OR "New Requirement".
-   - Use "Issue / Defect" when the input or visual evidence describes errors, bugs, broken buttons, wrong calculations/totals, missing records, layout overlaps, crashes, or unexpected behavior.
-   - Use "New Requirement" when the input asks to add, create, update, change, enhance, or build a new feature, column, filter, workflow, or report.
-   - If ambiguous, default strictly to "Issue / Defect".
-
-4. Module ("module"):
-   - Inspect the URL path structure first (e.g., domain.com/{parent_folder}/{page_name}.php).
-   - Convert underscores (_) and hyphens (-) to spaces, strip file extensions (.php, .html, .aspx, .jsp, etc.), and capitalize properly while keeping standard uppercase ERP acronyms (MRP, PO, GRN, BOM, CRM, HRMS, API, PDF, UI, ID, VAT, GST, SKU, SO, DO).
-   - Format nested paths as "Parent Module - Sub-Module".
-     - Example: "https://erpconsolebeta.agcm89.in/operations/manufacturing_mrp.php?proposal=24&source_order=35" -> "Operations - Manufacturing MRP"
-     - Example: "https://erp.example.com/sales/customer_invoice.php" -> "Sales - Customer Invoice"
-   - If no URL is provided or the URL is generic, infer the module from visible UI headers/breadcrumbs in the attached screenshot/video or from the text context.
-
-5. URL ("url"):
-   - Extract the exact full URL provided (preserving protocol, path, and query parameters).
-   - If no URL is provided in the text or visibly unambiguous in an address bar, output "N/A".
-
-6. Description ("description"):
-   - Synthesize the user's raw notes AND visual evidence from attached screenshots/videos into a clear, professional, concise, actionable description for developers.
-   - Preserve all critical technical details (IDs, proposal numbers, source order numbers, exact error text, expected vs. actual behavior).
-   - Fix spelling and grammar without losing technical specificity.
-
-7. Screenshot / Video ("screenshotVideo"):
-   - If a live image/screenshot is attached in this request, write: "Attached live screenshot (see above/attached) — <brief 1-line summary of what is visible in the image>".
-   - If a live video/screen recording is attached, write: "Attached live screen recording (see above/attached) — <brief 1-line summary of what occurs in the recording>".
-   - If a media link (Drive, Loom, Lightshot, etc.) is provided in the text without an attachment, include that exact link. If both an attachment and a link are present, mention both cleanly.
-   - Otherwise write "N/A".
-
-8. Multiple Items:
-   - If the user submits multiple bugs, issues, or feature requests in a single input, return one separate object per item in the array, with incrementing srNo.
-
-9. Correcting Pre-Filled / Template Input:
-   - If the user's input already uses template labels (**Sr. No.:**, **Type:**, **Module:**, **URL:**, **Description:**, **Screenshot / Video (if applicable):**) with incomplete, messy, or placeholder values (such as leaving "Issue / Defect OR New Requirement", leaving Module blank, or writing rough/typo-filled notes), NEVER echo placeholders verbatim. Analyze the URL, notes, and attached screenshots/videos to select strictly one valid Type, auto-detect Module, rewrite Description cleanly, and populate Screenshot / Video accurately.`;
+Rules:
+1. Visual Inspection: When screenshots/videos are attached, inspect all visible UI headers, breadcrumbs, page titles, error alerts, table columns, fields, modals, IDs, proposal/order numbers, and values to enrich "module" and "description".
+2. Sr. No. ("srNo"): Extract explicit Sr. No. if provided; otherwise start at startingSrNo (default "1") and increment sequentially ("1", "2", "3", ...).
+3. Type ("type"): Strictly "Issue / Defect" OR "New Requirement". Use "Issue / Defect" for bugs, errors, broken buttons, wrong totals, missing elements, overlaps, crashes, or unexpected behavior (default if ambiguous). Use "New Requirement" for requests to add, create, enhance, or build new features/columns/filters/reports.
+4. Module ("module"): Derive from URL path first (domain/{parent}/{page}.php) -> strip extension, replace _/- with spaces, Title Case while keeping ERP acronyms uppercase (MRP, PO, GRN, BOM, CRM, HRMS, API, PDF, UI, ID, VAT, GST, SKU, SO, DO). Format nested paths as "Parent Module - Sub-Module" (e.g. ".../operations/manufacturing_mrp.php?..." -> "Operations - Manufacturing MRP"). Without a specific URL, infer from visible UI headers/breadcrumbs or text.
+5. URL ("url"): Exact full URL including query parameters, or "N/A".
+6. Description ("description"): Clear, concise, developer-ready synthesis of notes and visual evidence. Preserve IDs, proposal/order numbers, exact errors, and expected vs. actual behavior; fix grammar/typos.
+7. Screenshot / Video ("screenshotVideo"): For attached image -> "Attached live screenshot (see above/attached) — <1-line visual summary>". For attached video -> "Attached live screen recording (see above/attached) — <1-line summary>". For media links in text, include exact link. Otherwise "N/A".
+8. Multiple Items: Return one object per distinct bug/request with incrementing srNo.
+9. Incomplete Templates: Never echo template placeholders ("Issue / Defect OR New Requirement", blank Module); infer and complete every field.`;
 
 function formatTicketMarkdown(tickets: TicketResult[]): string {
   return tickets
@@ -108,6 +79,7 @@ function formatTicketMarkdown(tickets: TicketResult[]): string {
 }
 
 app.post('/api/format-tickets', async (req, res) => {
+  const startedAt = Date.now();
   try {
     const apiKey = process.env.GEMINI_API_KEY;
     if (!apiKey) {
@@ -183,7 +155,6 @@ app.post('/api/format-tickets', async (req, res) => {
         status = maybeStatus;
       }
 
-      // Extract nested JSON error if SDK wrapped it in message
       const jsonStart = rawMessage.indexOf('{');
       if (jsonStart >= 0) {
         try {
@@ -199,7 +170,12 @@ app.post('/api/format-tickets', async (req, res) => {
         }
       }
 
+      const isTimeout =
+        (err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError')) ||
+        /timeout|aborted/i.test(rawMessage);
+
       const transient =
+        isTimeout ||
         status === 503 ||
         status === 502 ||
         status === 504 ||
@@ -209,10 +185,14 @@ app.post('/api/format-tickets', async (req, res) => {
       return { status, message: cleanMessage, transient };
     };
 
-    const callModelWithRetry = async (model: string, maxAttempts: number) => {
+    const callModelWithRetry = async (
+      model: string,
+      maxAttempts: number,
+      timeoutMs: number
+    ) => {
       let lastError: unknown;
       const thinkingLevel =
-        model === 'gemini-3.1-flash-lite' ? ThinkingLevel.MINIMAL : ThinkingLevel.LOW;
+        model === 'gemini-3.5-flash-lite' ? ThinkingLevel.MINIMAL : ThinkingLevel.LOW;
 
       for (let attempt = 1; attempt <= maxAttempts; attempt++) {
         try {
@@ -220,6 +200,7 @@ app.post('/api/format-tickets', async (req, res) => {
             model,
             contents: { parts },
             config: {
+              abortSignal: AbortSignal.timeout(timeoutMs),
               systemInstruction: SYSTEM_INSTRUCTION,
               thinkingConfig: { thinkingLevel },
               responseMimeType: 'application/json',
@@ -264,26 +245,30 @@ app.post('/api/format-tickets', async (req, res) => {
           if (!info.transient || attempt === maxAttempts) {
             throw err;
           }
-          const delayMs = 400 * Math.pow(2, attempt - 1) + Math.floor(Math.random() * 150);
+          const delayMs = 200 * attempt + Math.floor(Math.random() * 100);
           await sleep(delayMs);
         }
       }
       throw lastError;
     };
 
+    const hasMedia = attachments.length > 0;
+    let usedModel = 'gemini-3.5-flash-lite';
     let response;
     try {
-      response = await callModelWithRetry('gemini-4-hydrogen', 3);
+      response = await callModelWithRetry('gemini-3.5-flash-lite', 2, hasMedia ? 18000 : 10000);
     } catch (primaryErr) {
       const info = parseApiError(primaryErr);
-      if (info.transient) {
-        console.warn('gemini-4-hydrogen unavailable due to high demand, trying gemini-3.1-flash-lite fallback.');
-        response = await callModelWithRetry('gemini-3.1-flash-lite', 2);
+      if (info.transient || info.status === 404) {
+        usedModel = 'gemini-4-hydrogen';
+        console.warn('gemini-3.5-flash-lite failed/timed out, falling back to gemini-4-hydrogen.');
+        response = await callModelWithRetry('gemini-4-hydrogen', 2, hasMedia ? 25000 : 15000);
       } else {
         throw primaryErr;
       }
     }
 
+    console.log(`[TicketSpec] Formatted via ${usedModel} in ${Date.now() - startedAt}ms`);
     const jsonStr = (response.text ?? '[]').trim();
     const parsed = JSON.parse(jsonStr) as Array<Record<string, unknown>>;
 
@@ -343,6 +328,35 @@ app.post('/api/format-tickets', async (req, res) => {
   }
 });
 
+app.all('/api/*', (_req, res) => {
+  res.status(404).json({ error: 'API endpoint not found.' });
+});
+
+app.use(
+  (
+    err: unknown,
+    req: express.Request,
+    res: express.Response,
+    next: express.NextFunction
+  ) => {
+    if (res.headersSent) {
+      next(err);
+      return;
+    }
+    const errObj = err as { status?: number; statusCode?: number; type?: string; message?: string };
+    const status = errObj?.statusCode || errObj?.status || 500;
+    const message =
+      errObj?.type === 'entity.too.large'
+        ? 'Attached media exceeds the server upload limit. Please use smaller or fewer files.'
+        : errObj?.message || 'Unexpected server error.';
+    if (req.path.startsWith('/api/')) {
+      res.status(status).json({ error: message });
+      return;
+    }
+    next(err);
+  }
+);
+
 async function startServer() {
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
@@ -353,8 +367,20 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(__dirname, 'dist');
-    app.use(express.static(distDir));
+    app.use(
+      '/assets',
+      express.static(path.join(distDir, 'assets'), {
+        maxAge: '1y',
+        immutable: true,
+      })
+    );
+    app.use(
+      express.static(distDir, {
+        maxAge: '1h',
+      })
+    );
     app.get('*', (_req, res) => {
+      res.setHeader('Cache-Control', 'no-cache');
       res.sendFile(path.join(distDir, 'index.html'));
     });
   }

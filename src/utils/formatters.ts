@@ -450,14 +450,14 @@ export async function readFileAsAttachment(file: File): Promise<MediaAttachment>
   const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const name = file.name || `pasted-media-${Date.now()}.png`;
 
-  // Compress large images (> 300 KB or > 1440px) for fast upload & inference while keeping UI text crisp
-  if (file.type.startsWith('image/') && file.size > 300 * 1024) {
+  // Compress images (> 90 KB or > 1200px) for fast upload & inference while keeping UI text crisp
+  if (file.type.startsWith('image/') && file.size > 90 * 1024) {
     try {
       const previewUrl = URL.createObjectURL(file);
       const img = await loadImage(previewUrl);
       const srcW = img.naturalWidth || img.width;
       const srcH = img.naturalHeight || img.height;
-      const maxDim = 1440;
+      const maxDim = 1200;
       const scale = Math.min(1, maxDim / Math.max(srcW, srcH));
       const targetW = Math.max(1, Math.round(srcW * scale));
       const targetH = Math.max(1, Math.round(srcH * scale));
@@ -474,7 +474,7 @@ export async function readFileAsAttachment(file: File): Promise<MediaAttachment>
         ctx.drawImage(img, 0, 0, targetW, targetH);
 
         const compressedBlob = await new Promise<Blob | null>((resolve) =>
-          canvas.toBlob(resolve, 'image/jpeg', 0.88)
+          canvas.toBlob(resolve, 'image/jpeg', 0.78)
         );
         if (compressedBlob && compressedBlob.size < file.size) {
           URL.revokeObjectURL(previewUrl);

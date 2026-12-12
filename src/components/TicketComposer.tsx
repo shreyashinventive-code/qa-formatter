@@ -265,7 +265,7 @@ export const TicketComposer: React.FC<TicketComposerProps> = ({
           <div className="flex items-center gap-4 flex-wrap">
             <div className="flex items-center gap-2">
               <label htmlFor="starting-sr-no" className="text-xs font-medium text-slate-600 whitespace-nowrap">
-                Start Sr. No.
+                Next Sr. No.
               </label>
               <input
                 id="starting-sr-no"
@@ -278,6 +278,16 @@ export const TicketComposer: React.FC<TicketComposerProps> = ({
                 }}
                 className="w-16 rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-mono tabular-nums text-slate-900 focus:border-blue-600 focus:outline-none"
               />
+              {startingSrNo > 1 && (
+                <button
+                  type="button"
+                  onClick={() => onStartingSrNoChange(1)}
+                  title="Reset Sr. No. counter back to 1"
+                  className="text-[11px] font-medium text-slate-500 hover:text-slate-900 transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  Reset
+                </button>
+              )}
             </div>
 
             <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">

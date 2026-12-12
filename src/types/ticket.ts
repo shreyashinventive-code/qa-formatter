@@ -20,6 +20,13 @@ export interface FormattedTicket {
   media?: TicketMediaItem[];
 }
 
+export interface HistoryEntry {
+  id: string;
+  createdAt: string;
+  rawInput: string;
+  tickets: FormattedTicket[];
+}
+
 export interface MediaAttachment {
   id: string;
   name: string;
